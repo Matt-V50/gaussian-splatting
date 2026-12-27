@@ -54,6 +54,7 @@ class ModelParams(ParamGroup):
         self._resolution = -1
         self._white_background = False
         self.train_test_exp = False
+        self.n_views = 0  # > 0: FSGS / DropGaussian sparse split (see readColmapSceneInfo)
         self.data_device = "cuda"
         self.eval = False
         super().__init__(parser, "Loading Parameters", sentinel)

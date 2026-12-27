@@ -110,7 +110,7 @@ def readColmapCameras(cam_extrinsics, cam_intrinsics, depths_params, images_fold
         image_name = extr.name
         depth_path = os.path.join(depths_folder, f"{extr.name[:-n_remove]}.png") if depths_folder != "" else ""
 
-        cam_info = CameraInfo(uid=uid, R=R, T=T, FovY=FovY, FovX=FovX, depth_params=depth_params,
+        cam_info = CameraInfo(uid=uid, R=R, T=T, FovY=FovY, FovX=FovX, depth_params=depth_params, image=None,
                               image_path=image_path, image_name=image_name, depth_path=depth_path,
                               width=width, height=height, is_test=image_name in test_cam_names_list)
         cam_infos.append(cam_info)
@@ -143,7 +143,7 @@ def storePly(path, xyz, rgb):
     ply_data = PlyData([vertex_element])
     ply_data.write(path)
 
-def readColmapSceneInfo(path, images, depths, eval, train_test_exp, llffhold=8):
+def readColmapSceneInfo(path, images, depths, eval, train_test_exp, llffhold=8, n_views=0):
     try:
         cameras_extrinsic_file = os.path.join(path, "sparse/0", "images.bin")
         cameras_intrinsic_file = os.path.join(path, "sparse/0", "cameras.bin")
@@ -201,9 +201,24 @@ def readColmapSceneInfo(path, images, depths, eval, train_test_exp, llffhold=8):
     train_cam_infos = [c for c in cam_infos if train_test_exp or not c.is_test]
     test_cam_infos = [c for c in cam_infos if c.is_test]
 
+    if n_views > 0:
+        # FSGS / DropGaussian sparse split: n views evenly (np.linspace, Python-3 rounding) from the non-test images,
+        # initial points from those n views only (<n>_views/dense/fused.ply, made by the n-view COLMAP pipeline)
+        assert eval, "--n_views needs --eval"
+        idx_sub = [round(i) for i in np.linspace(0, len(train_cam_infos) - 1, n_views)]
+        train_cam_infos = [c for idx, c in enumerate(train_cam_infos) if idx in idx_sub]
+        assert len(train_cam_infos) == n_views
+        split_file = os.path.join(path, f"{n_views}_views", "split.json")
+        if os.path.exists(split_file):
+            with open(split_file) as f:
+                want = sorted(os.path.splitext(n)[0] for n in json.load(f)["train"])
+            assert sorted(os.path.splitext(c.image_name)[0] for c in train_cam_infos) == want, "train views differ from split.json"
+
     nerf_normalization = getNerfppNorm(train_cam_infos)
 
     ply_path = os.path.join(path, "sparse/0/points3D.ply")
+    if n_views > 0:
+        ply_path = os.path.join(path, f"{n_views}_views", "dense", "fused.ply")
     bin_path = os.path.join(path, "sparse/0/points3D.bin")
     txt_path = os.path.join(path, "sparse/0/points3D.txt")
     if not os.path.exists(ply_path):
@@ -265,7 +280,7 @@ def readCamerasFromTransforms(path, transformsfile, depths_folder, white_backgro
 
             depth_path = os.path.join(depths_folder, f"{image_name}.png") if depths_folder != "" else ""
 
-            cam_infos.append(CameraInfo(uid=idx, R=R, T=T, FovY=FovY, FovX=FovX,
+            cam_infos.append(CameraInfo(uid=idx, R=R, T=T, FovY=FovY, FovX=FovX, image=None,
                             image_path=image_path, image_name=image_name,
                             width=image.size[0], height=image.size[1], depth_path=depth_path, depth_params=None, is_test=is_test))
             

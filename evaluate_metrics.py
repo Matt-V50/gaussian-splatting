@@ -10,6 +10,9 @@
 #
 
 import torch
+import numpy as np
+from pathlib import Path
+from PIL import Image
 from scene import Scene
 import os
 import json
@@ -30,7 +33,7 @@ lpips_model.eval()
 def lpips(x, y):
     return lpips_model(x, y)
 
-def evaluate_set(name, views, gaussians, pipeline, background):
+def evaluate_set(name, views, gaussians, pipeline, background, save_path=None):
     """
     Evaluate metrics for a set of views without saving images to disk.
     
@@ -56,8 +59,12 @@ def evaluate_set(name, views, gaussians, pipeline, background):
         gt = view.original_image[0:3, :, :]
         
         # Add batch dimension for metric computation
-        rendering = rendering.unsqueeze(0)
-        gt = gt.unsqueeze(0)
+        rendering = torch.clamp(rendering, 0.0, 1.0).unsqueeze(0).contiguous()   # as in the DRK evaluate_metrics.py
+        gt = gt.unsqueeze(0).contiguous()
+        if save_path is not None:
+            save_path.mkdir(parents=True, exist_ok=True)
+            Image.fromarray((rendering[0].permute(1, 2, 0).cpu().numpy() * 255).round().astype(np.uint8)).save(
+                save_path / f"{view.image_name}.png")
         
         # Compute metrics
         ssim_val = ssim(rendering, gt)
@@ -89,7 +96,7 @@ def evaluate_set(name, views, gaussians, pipeline, background):
 
 
 def evaluate_all(dataset: ModelParams, iteration: int, pipeline: PipelineParams, 
-                 skip_train: bool, skip_test: bool, save_results: bool = True):
+                 skip_train: bool, skip_test: bool, save_results: bool = True, save_image: bool = False):
     """
     Evaluate metrics for train and test sets.
     
@@ -138,7 +145,8 @@ def evaluate_all(dataset: ModelParams, iteration: int, pipeline: PipelineParams,
             
             test_views = scene.getTestCameras()
             test_mean, test_per_view = evaluate_set(
-                "test", test_views, gaussians, pipeline, background
+                "test", test_views, gaussians, pipeline, background,
+                Path(dataset.model_path) / "test" if save_image else None
             )
             
             full_dict["test"] = test_mean
@@ -180,6 +188,7 @@ if __name__ == "__main__":
     parser.add_argument("--skip_test", action="store_true", help="Skip test set evaluation")
     parser.add_argument("--no_save", action="store_true", help="Do not save results to JSON files")
     parser.add_argument("--quiet", action="store_true", help="Suppress progress bars")
+    parser.add_argument("--save_image", action="store_true", help="Save test-set renders of the last iteration to <model>/test/")
     args = get_combined_args(parser)
     
     print("Evaluating " + args.model_path)
@@ -204,4 +213,5 @@ if __name__ == "__main__":
             args.skip_train, 
             args.skip_test,
             save_results=not args.no_save,
+            save_image=args.save_image and iteration == max(args.iterations),
         )

@@ -286,7 +286,7 @@ def readCamerasFromTransforms(path, transformsfile, depths_folder, white_backgro
             
     return cam_infos
 
-def readNerfSyntheticInfo(path, white_background, depths, eval, extension=".png"):
+def readNerfSyntheticInfo(path, white_background, depths, eval, extension=".png", n_views=0):
 
     depths_folder=os.path.join(path, depths) if depths != "" else ""
     print("Reading Training Transforms")
@@ -297,6 +297,14 @@ def readNerfSyntheticInfo(path, white_background, depths, eval, extension=".png"
     if not eval:
         train_cam_infos.extend(test_cam_infos)
         test_cam_infos = []
+
+    if n_views > 0:
+        # repro: DietNeRF / FreeNeRF / FSGS 8-view Blender split (indices into transforms_train.json); test set every
+        # 8th test image (25), as in DNGaussian / FSGS / CoR-GS / AD-GS
+        assert n_views == 8, "Blender sparse split is defined for 8 views"
+        train_cam_infos = [c for idx, c in enumerate(train_cam_infos) if idx in [2, 16, 26, 55, 73, 76, 86, 93]]
+        assert len(train_cam_infos) == n_views
+        test_cam_infos = test_cam_infos[::8]
 
     nerf_normalization = getNerfppNorm(train_cam_infos)
 

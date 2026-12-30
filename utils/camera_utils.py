@@ -19,6 +19,14 @@ WARNED = False
 
 def loadCam(args, id, cam_info, resolution_scale, is_nerf_synthetic, is_test_dataset):
     image = Image.open(cam_info.image_path)
+    if is_nerf_synthetic and image.mode == "RGBA":
+        # repro fix: readCamerasFromTransforms composites the RGBA image over the background but drops the result
+        # (only image_path is kept), so the ground truth here was the raw RGB (black where transparent) with the
+        # background left unconstrained in training (render * alpha) and evaluated against black. Composite over the
+        # --white_background / black background as the 2023 3DGS loader did
+        bg = np.array([1, 1, 1]) if args.white_background else np.array([0, 0, 0])
+        norm = np.array(image) / 255.0
+        image = Image.fromarray(np.uint8(np.round((norm[:, :, :3] * norm[:, :, 3:4] + bg * (1 - norm[:, :, 3:4])) * 255.0)), "RGB")
 
     if cam_info.depth_path != "":
         try:
